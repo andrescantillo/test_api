@@ -1,6 +1,5 @@
 <?php
 
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthenticationController;
 use App\Http\Controllers\CompanyController;
@@ -18,10 +17,14 @@ use App\Http\Controllers\EmployeeController;
 */
 
 Route::group(['middleware' => ['auth:sanctum']],function(){
-    Route::resource('/companies', CompanyController::class);
-    Route::resource('/employees', EmployeeController::class);
+    Route::apiResource('/companies', CompanyController::class);
+    Route::apiResource('/employees', EmployeeController::class);
+
+    Route::post('/auth/logout', [AuthenticationController::class, 'logout']);
+    Route::get('/auth/me', [AuthenticationController::class, 'me']);
 });
 
-Route::post('/auth/register', [AuthenticationController::class, 'register']);
-Route::post('/auth/login', [AuthenticationController::class, 'login']);
-Route::post('/auth/logout', [AuthenticationController::class, 'logout']);
+Route::group(['middleware' => ['throttle:auth']],function(){
+    Route::post('/auth/register', [AuthenticationController::class, 'register']);
+    Route::post('/auth/login', [AuthenticationController::class, 'login']);
+});

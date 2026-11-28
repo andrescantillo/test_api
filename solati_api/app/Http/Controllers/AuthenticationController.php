@@ -5,12 +5,11 @@ namespace App\Http\Controllers;
 use App\Helpers\LogActivity;
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
-use App\Http\Resources\RegisterResource;
+use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Traits\ApiResponse;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
-use Laravel\Sanctum\PersonalAccessToken;
+use Illuminate\Support\Facades\Auth;
 
 class AuthenticationController extends Controller
 {
@@ -19,14 +18,13 @@ class AuthenticationController extends Controller
 
     public function register(RegisterRequest $request)
     {
-        $request['password'] = bcrypt($request->password);
-        $user = User::create($request->all());
+        $user = User::create($request->validated());
 
         $accessToken  = $user->createToken('authToken')->plainTextToken;
 
         LogActivity::addToLog('Success register','true','RegisterApi');
 
-        return $this->successResponse(["user" => new RegisterResource($user),'access_token' => $accessToken],'User Created', 201);
+        return $this->successResponse(["user" => new UserResource($user),'access_token' => $accessToken],'User Created', 201);
 
     }
 
@@ -39,21 +37,21 @@ class AuthenticationController extends Controller
     public function login(LoginRequest $request)
     {
 
-        $credentials = $request->only('nick', 'password');
-
-        if (!Auth::attempt($credentials)) {
+        if (!Auth::attempt($request->validated())) {
 
             LogActivity::addToLog('Error login','false','LoginApi','','Credentials do not match please try again');
 
             return $this->errorResponse('Invalid Credentials',"Credentials do not match please try again",401);
         }
 
-        Auth::user()->tokens()->delete();
+        $user = Auth::user();
 
-        $accessToken =Auth::user()->createToken('authToken')->plainTextToken;
+        $user->tokens()->delete();
+
+        $accessToken = $user->createToken('authToken')->plainTextToken;
 
         LogActivity::addToLog('Success login','true','LoginApi');
-        return  $this->successResponse(['user' => auth()->user(), 'access_token' => $accessToken],'Successfully logged in!',200);
+        return  $this->successResponse(['user' => new UserResource($user), 'access_token' => $accessToken],'Successfully logged in!',200);
     }
 
 
@@ -64,16 +62,16 @@ class AuthenticationController extends Controller
      */
     public function logout(Request $request)
     {
-        try {
-            $accessToken = $request->bearerToken();
-            $token = PersonalAccessToken::findToken($accessToken);
-            $token->delete();
-            return  $this->successResponse([''],'Successfully logged out!',200);
-        } catch (\Throwable $exception) {
-            LogActivity::addToLog('The record could not be updated', 'false', 'LogoutApi', '', $exception->getMessage());
-            return $this->errorResponse('The record could not be updated', $exception->getMessage(), 422);
-        }
+        $request->user()->currentAccessToken()->delete();
 
+        LogActivity::addToLog('Success logout','true','LogoutApi');
+        return  $this->successResponse(null,'Successfully logged out!',200);
+    }
+
+
+    public function me(Request $request)
+    {
+        return $this->successResponse(new UserResource($request->user()),'The record was showed successfully',200);
     }
 
 }
