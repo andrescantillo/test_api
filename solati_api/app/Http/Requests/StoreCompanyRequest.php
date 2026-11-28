@@ -2,71 +2,36 @@
 
 namespace App\Http\Requests;
 
-use App\Helpers\LogActivity;
-use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Http\Exceptions\HttpResponseException;
-use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Validation\Rule;
 
-class StoreCompanyRequest extends FormRequest
+class StoreCompanyRequest extends ApiFormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
-    public function authorize(): bool
-    {
-        return true;
-    }
+    protected $subject = 'Error validation company';
 
-    /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
-     */
+    protected $endpoint = 'StoreCompany';
+
     public function rules(): array
     {
         return [
             'nit' => [
                 'required',
-                Rule::unique('companies')
-                ->where(function ($query) {
-                    $query->where('nit',$this->nit);
-                })
+                'max:20',
+                Rule::unique('companies')->ignore($this->route('company'))
             ],
-            'name' => 'required',
-            'address' => 'required',
-            'phone' => 'required',
+            'name' => 'required|max:255',
+            'address' => 'required|max:255',
+            'phone' => 'required|max:30',
         ];
     }
 
-    /**
-     * Get the error messages for the defined validation rules.
-     *
-     * @return array
-     */
     public function messages()
     {
         return [
             'nit.required' => 'El parametro :attribute es requerido',
-            'nit.unique' => 'El parametro :attribute ya está regitrado',
+            'nit.unique' => 'El parametro :attribute ya está registrado',
             'name.required' => 'El parametro :attribute es requerido',
             'address.required' => 'El parametro :attribute es requerido',
             'phone.required' => 'El parametro :attribute es requerido',
         ];
     }
-
-    public function failedValidation(Validator $validator)
-    {
-
-        LogActivity::addToLog('Error validation company','false','StoreCompany','',json_encode($validator->errors(),true));
-
-        throw new HttpResponseException(response()->json(
-        [
-            'status'   => 'Error',
-            'message'   => 'The given data was invalid',
-            'data'      => 'null',
-            'errors'      => $validator->errors()
-        ]));
-    }
-
 }

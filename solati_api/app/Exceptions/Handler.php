@@ -5,9 +5,8 @@ namespace App\Exceptions;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Auth\AuthenticationException;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 use App\Helpers\LogActivity;
 
@@ -24,118 +23,71 @@ class Handler extends ExceptionHandler
         'password_confirmation',
     ];
 
-    /**
-     * Register the exception handling callbacks for the application.
-     */
-    public function register()
-  {
-
-    $this->renderable(function (Throwable $exception, $request) {
-      return $this->handleApiException($request, $exception);
-    });
-
-    $this->renderable(function (ModelNotFoundException $exception, $request) {
-      return $this->handleApiException($request, $exception);
-    });
-
-    $this->renderable(function (NotFoundHttpException $exception, $request) {
-      return $this->handleApiException($request, $exception);
-    });
-  }
-
   public function render($request, Throwable $exception)
   {
-    if ($request->wantsJson()) {   //add Accept: application/json in request
-      return $this->handleApiException($request, $exception);
-    } else {
-      $retval = parent::render($request, $exception);
+    if ($request->wantsJson() || $request->is('api/*')) {   //add Accept: application/json in request
+      return $this->handleApiException($exception);
     }
 
-    return $retval;
+    return parent::render($request, $exception);
   }
 
-  private function handleApiException($request, Throwable $exception)
+  private function handleApiException(Throwable $exception)
   {
+
+    if ($exception instanceof HttpResponseException) {
+      return $exception->getResponse();
+    }
 
     $oException = $this->prepareException($exception);
 
-    if ($exception instanceof HttpResponseException) {
-      $oException = $exception->getResponse();
+    $statusCode = 500;
+    $errors = config('app.debug') ? $exception->getMessage() : 'Whoops, looks like something went wrong';
+
+    if ($oException instanceof AuthenticationException) {
+      $statusCode = 401;
+      $errors = 'Unauthenticated';
     }
 
-    if ($exception instanceof ModelNotFoundException) {
-      $oException = $exception;
+    if ($oException instanceof ValidationException) {
+      $statusCode = 422;
+      $errors = $oException->errors();
     }
 
-    if ($exception instanceof NotFoundHttpException) {
-      $oException = $exception;
+    if ($oException instanceof HttpExceptionInterface) {
+      $statusCode = $oException->getStatusCode();
+      $errors = $statusCode == 404 ? 'The record was not found' : $oException->getMessage();
     }
 
-    if ($exception instanceof AuthenticationException) {
-      $oException = $this->unauthenticated($request, $exception);
-    }
-
-    if ($exception instanceof Throwable) {
-      $oException = $exception;
-    }
-
-    if ($exception instanceof ValidationException) {
-      $oException = $this->convertValidationExceptionToResponse($exception, $request);
-    }
-
-    return $this->customApiResponse($oException);
+    return $this->customApiResponse($exception, $statusCode, $errors);
   }
 
 
-  private function customApiResponse($exception)
+  private function customApiResponse(Throwable $exception, $statusCode, $errors)
   {
-    if (method_exists($exception, 'getStatusCode')) {
-      $statusCode = $exception->getStatusCode();
-    } else {
-      $statusCode = 500;
-    }
+    $messages = [
+      401 => 'Unauthorized',
+      403 => 'Forbidden',
+      404 => 'Not Found',
+      405 => 'Method Not Allowed',
+      409 => 'Conflict',
+      422 => 'The given data was invalid',
+      429 => 'Too Many Requests',
+    ];
 
     $response = [];
 
     $response['status'] = 'Error';
-    $response['data'] = 'null';
+    $response['message'] = $messages[$statusCode] ?? 'Server error';
+    $response['data'] = null;
+    $response['errors'] = $errors;
+    $response['code'] = $statusCode;
 
-    switch ($statusCode) {
-      case 401:
-        $response['message'] = 'Unauthorized';
-        $response['errors'] = $exception->getMessage();
-        break;
-      case 403:
-        $response['message'] = 'Forbidden';
-        $response['errors'] = $exception->getMessage();
-        break;
-      case 404:
-        $response['message'] = 'Not Found';
-        $response['errors'] = $exception->getMessage();
-        break;
-      case 405:
-        $response['message'] = 'Method Not Allowed';
-        $response['errors'] = $exception->getMessage();
-        break;
-      case 422:
-        $response['message'] = $exception->original['message'];
-        $response['errors'] = $exception->original['errors'];
-        break;
-      default:
-        $response['message'] = 'Server error';
-        //$response['errors'] = ($statusCode == 500) ? 'Whoops, looks like something went wrong' : $exception->getMessage();
-        $response['errors'] = $exception->getMessage();
-
-        break;
-    }
-
-    if (config('app.debug')) {
-      $response['code'] = $exception->getCode();
+    if (config('app.debug') && $statusCode >= 500) {
       $response['trace'] = $exception->getTrace();
     }
 
-    LogActivity::addToLog($response['message'], 'false', '', '', "{$response['errors']} - Code: {$statusCode}");
-    $response['code'] = $statusCode;
+    LogActivity::addToLog($response['message'], 'false', '', '', $exception->getMessage() . " - Code: {$statusCode}");
 
     return response()->json($response, $statusCode);
   }
