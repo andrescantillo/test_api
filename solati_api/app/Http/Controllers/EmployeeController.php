@@ -8,37 +8,39 @@ use App\Http\Requests\UpdateEmployeeRequest;
 use App\Http\Resources\EmployeeResource;
 use App\Models\Employee;
 use App\Traits\ApiResponse;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class EmployeeController extends Controller
 {
     use ApiResponse;
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+
+    public function __construct()
     {
-        try {
-
-            $employees = Employee::All();
-            LogActivity::addToLog('The record was showed success', 'true', 'ShowAllEmployees', json_encode(""));
-
-            return $this->successResponse(EmployeeResource::collection($employees), 'The record was showed success', 200);
-        } catch (\Throwable $exception) {
-
-            LogActivity::addToLog('The record could not be showed', 'false', 'ShowAllEmployees', json_encode(""), $exception->getMessage());
-            return $this->errorResponse('The record could not be showed', $exception->getMessage(), 422);
-
-        }
+        $this->authorizeResource(Employee::class, 'employee');
     }
 
     /**
-     * Show the form for creating a new resource.
+     * Display a listing of the resource.
      */
-    public function create()
+    public function index(Request $request)
     {
-        //
+        try {
+
+            $employees = Employee::with('company')
+                ->when($request->integer('company_id'), function ($query, $companyId) {
+                    $query->where('id_companies', $companyId);
+                })
+                ->orderBy('first_name')
+                ->paginate($this->perPage($request));
+
+            return $this->paginatedResponse(EmployeeResource::collection($employees), 'The record was showed successfully');
+        } catch (\Throwable $exception) {
+
+            LogActivity::addToLog('The record could not be showed', 'false', 'ShowAllEmployees', json_encode($request->query()), $exception->getMessage());
+            return $this->errorResponse('The record could not be showed', 'Internal server error', 500);
+
+        }
     }
 
     /**
@@ -49,19 +51,19 @@ class EmployeeController extends Controller
         try {
             DB::beginTransaction();
 
-            $request->request->add(['created_by' => Auth::user()->id]);
-
-            Employee::create($request->all());
+            $employee = new Employee($request->validated());
+            $employee->created_by = $request->user()->id;
+            $employee->save();
 
             DB::commit();
 
-            LogActivity::addToLog('The record was saved success', 'true', 'StoreEmployee', json_encode($request->all()));
-            return $this->successResponse([], 'The record was saved success', 200);
+            LogActivity::addToLog('The record was saved successfully', 'true', 'StoreEmployee', json_encode($request->validated()));
+            return $this->successResponse(EmployeeResource::make($employee->load('company')), 'The record was saved successfully', 201);
         } catch (\Throwable $exception) {
             DB::rollBack();
 
-            LogActivity::addToLog('The record could not be saved', 'false', 'StoreEmployee', json_encode($request->all()), $exception->getMessage());
-            return $this->errorResponse('The record could not be saved', $exception->getMessage(), 422);
+            LogActivity::addToLog('The record could not be saved', 'false', 'StoreEmployee', json_encode($request->validated()), $exception->getMessage());
+            return $this->errorResponse('The record could not be saved', 'Internal server error', 500);
         }
     }
 
@@ -70,30 +72,7 @@ class EmployeeController extends Controller
      */
     public function show(Employee $employee)
     {
-        try {
-            DB::beginTransaction();
-
-            $society = Employee::find($employee->id);
-
-            DB::commit();
-
-            LogActivity::addToLog('The record was showed success', 'true', 'ShowOneEmployee', json_encode(""));
-            return $this->successResponse(EmployeeResource::make($society), 'The record was showed success', 200);
-        } catch (\Throwable $exception) {
-
-            DB::rollBack();
-
-            LogActivity::addToLog('The record could not be showed', 'false', 'ShowOneEmployee', json_encode(""), $exception->getMessage());
-            return $this->errorResponse('The record could not be showed', $exception->getMessage(), 422);
-        }
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Employee $employee)
-    {
-        //
+        return $this->successResponse(EmployeeResource::make($employee->load('company')), 'The record was showed successfully', 200);
     }
 
     /**
@@ -104,20 +83,21 @@ class EmployeeController extends Controller
         try {
             DB::beginTransaction();
 
-            $request->request->add(['updated_by' => Auth::user()->id]);
-            $employee->update($request->all());
+            $employee->fill($request->validated());
+            $employee->updated_by = $request->user()->id;
+            $employee->save();
 
             DB::commit();
 
-            LogActivity::addToLog('The record was updated success', 'true', 'UpdateEmployee', "");
+            LogActivity::addToLog('The record was updated successfully', 'true', 'UpdateEmployee', json_encode($request->validated()));
 
-            return $this->successResponse([], 'The record was updated success', 200);
+            return $this->successResponse(EmployeeResource::make($employee->load('company')), 'The record was updated successfully', 200);
         } catch (\Throwable $exception) {
 
             DB::rollBack();
 
-            LogActivity::addToLog('The record could not be updated', 'false', 'UpdateEmployee', '', $exception->getMessage());
-            return $this->errorResponse('The record could not be updated', $exception->getMessage(), 422);
+            LogActivity::addToLog('The record could not be updated', 'false', 'UpdateEmployee', json_encode($request->validated()), $exception->getMessage());
+            return $this->errorResponse('The record could not be updated', 'Internal server error', 500);
         }
     }
 
@@ -133,14 +113,14 @@ class EmployeeController extends Controller
 
             DB::commit();
 
-            LogActivity::addToLog('The record was deleted success', 'true', 'DeleteEmployee', '');
-            return $this->successResponse([], 'The record was deleted success', 200);
+            LogActivity::addToLog('The record was deleted successfully', 'true', 'DeleteEmployee', json_encode(['id' => $employee->id]));
+            return $this->successResponse(null, 'The record was deleted successfully', 200);
         } catch (\Throwable $exception) {
 
             DB::rollBack();
 
-            LogActivity::addToLog('The record could not be deleted', 'false', 'DeleteEmployee', '', $exception->getMessage());
-            return $this->errorResponse('The record could not be deleted', $exception->getMessage(), 422);
+            LogActivity::addToLog('The record could not be deleted', 'false', 'DeleteEmployee', json_encode(['id' => $employee->id]), $exception->getMessage());
+            return $this->errorResponse('The record could not be deleted', 'Internal server error', 500);
         }
     }
 }
