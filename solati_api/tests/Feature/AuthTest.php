@@ -2,46 +2,111 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Foundation\Testing\WithFaker;
-use Tests\TestCase;
 use App\Models\User;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
 
 class AuthTest extends TestCase
 {
+    use RefreshDatabase;
 
     /**
      * [Description for testLogin]
      *
-     * @return [type]
-     *
-     * Created at: 2/6/2023, 8:12:50 AM (America/Bogota)
      * @author     Andres Cantillo Nava
      */
     public function testLogin()
     {
-        // Creating Users
-        User::create([
-            'name' => 'Test Login',
+        User::factory()->create([
             'nick' => 'testlogin',
-            'email'=> 'test@example.com',
-            'password' => $password = bcrypt('123456789')
+            'password' => '123456789',
         ]);
 
-        // Simulated landing
         $response = $this->postJson('api/auth/login',[
             'nick' => 'testlogin',
             'password' => '123456789',
         ]);
 
-        //Write the response in laravel.log
-        Log::info(1, [$response->getContent()]);
+        $response->assertStatus(200)
+            ->assertJsonStructure(['data' => ['user' => ['id', 'nick', 'role'], 'access_token']])
+            ->assertJsonMissingPath('data.user.password');
+    }
 
-        // Determine whether the login is successful and receive token
-        $response->assertStatus(200);
+    /**
+     * [Description for testLoginWithInvalidCredentials]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testLoginWithInvalidCredentials()
+    {
+        User::factory()->create(['nick' => 'testlogin']);
 
-        // Delete users
-        User::where('nick','testlogin')->delete();
+        $response = $this->postJson('api/auth/login',[
+            'nick' => 'testlogin',
+            'password' => 'wrong-password',
+        ]);
+
+        $response->assertStatus(401)->assertJsonPath('status', 'Error');
+    }
+
+    /**
+     * [Description for testLoginValidation]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testLoginValidation()
+    {
+        $response = $this->postJson('api/auth/login', []);
+
+        $response->assertStatus(422)
+            ->assertJsonPath('data', null)
+            ->assertJsonValidationErrors(['nick', 'password'], 'errors');
+    }
+
+    /**
+     * [Description for testRegister]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testRegister()
+    {
+        $response = $this->postJson('api/auth/register',[
+            'name' => 'Test Register',
+            'nick' => 'testregister',
+            'email' => 'register@example.com',
+            'password' => '123456789',
+            'role' => 'admin',
+        ]);
+
+        $response->assertStatus(201)->assertJsonPath('data.user.role', 'user');
+
+        $this->assertDatabaseHas('users', ['nick' => 'testregister', 'role' => 'user']);
+    }
+
+    /**
+     * [Description for testLogoutRevokesToken]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testLogoutRevokesToken()
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('authToken')->plainTextToken;
+
+        $this->withToken($token)->postJson('api/auth/logout')->assertStatus(200);
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    /**
+     * [Description for testProtectedRoutesRequireToken]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testProtectedRoutesRequireToken()
+    {
+        $this->getJson('api/companies')->assertStatus(401)->assertJsonPath('code', 401);
+
+        $this->get('api/employees')->assertStatus(401);
     }
 }

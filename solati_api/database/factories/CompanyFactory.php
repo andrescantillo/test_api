@@ -26,7 +26,7 @@ class CompanyFactory extends Factory
     {
         return [
             'name' => fake()->company(),
-            'nit' => fake()->unique()->randomNumber(),
+            'nit' => (string) fake()->unique()->numerify('#########'),
             'phone' => fake()->phoneNumber(),
             'address' => fake()->address()
         ];

@@ -2,102 +2,169 @@
 
 namespace Tests\Feature;
 
-use App\Models\Companies;
 use App\Models\Company;
+use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Foundation\Testing\WithFaker;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 
 class CompanyTest extends TestCase
 {
+    use RefreshDatabase;
 
     /**
-     * [Description for authenticate]
-     *
-     * @return [type]
-     *
-     *
-     * @author     Andres Cantillo Nava
-     */
-    protected function authenticate()
-    {
-        // Creating Users
-        User::create([
-            'name' => 'Test Login',
-            'nick' => 'testlogin',
-            'email'=> 'test@example.com',
-            'password' => $password = bcrypt('123456789')
-        ]);
-        // Simulated landing
-        $response = $this->postJson('api/auth/login',[
-            'nick' => 'testlogin',
-            'password' => '123456789',
-        ]);
-
-        User::where('nick','testlogin')->delete();
-
-        Log::info(1, [$response->getContent()]);
-
-        $bodyContent = json_decode($response->getContent());
-
-        return $bodyContent->data->access_token;
-    }
-
-
-    /**
-     * [Description for test_create_product]
-     *
-     * @return [type]
-     *
+     * [Description for testCreateCompany]
      *
      * @author     Andres Cantillo Nava
      */
     public function testCreateCompany()
     {
-        $token = $this->authenticate();
+        $user = Sanctum::actingAs(User::factory()->create());
 
-        $response = $this->withHeaders([
-            'Authorization' => 'Bearer '. $token,
-        ])->postJson('api/companies',[
+        $response = $this->postJson('api/companies',[
             'nit' => '12345654555',
             'name' => 'TEST SOLATI',
             'address' => 'TEST ADDRESS',
-            'phone' => '3137399845'
+            'phone' => '3137399845',
+            'created_by' => 999,
         ]);
 
-        //Write the response in laravel.log
-        Log::info(1, [$response->getContent()]);
+        $response->assertStatus(201)->assertJsonPath('data.nit', '12345654555');
 
-        Company::where('nit','12345654555')->delete();
-
-        $response->assertStatus(200);
+        $this->assertDatabaseHas('companies', ['nit' => '12345654555', 'created_by' => $user->id]);
     }
 
     /**
-     * [Description for test_create_product]
+     * [Description for testCreateCompanyValidation]
      *
-     * @return [type]
-     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testCreateCompanyValidation()
+    {
+        Sanctum::actingAs(User::factory()->create());
+        Company::factory()->create(['nit' => '900123456']);
+
+        $response = $this->postJson('api/companies', ['nit' => '900123456']);
+
+        $response->assertStatus(422)->assertJsonValidationErrors(['nit', 'name', 'address', 'phone'], 'errors');
+    }
+
+    /**
+     * [Description for testGetAllCompanies]
      *
      * @author     Andres Cantillo Nava
      */
     public function testGetAllCompanies()
     {
-        $token = $this->authenticate();
+        Sanctum::actingAs(User::factory()->create());
+        Company::factory(20)->create();
 
-        $response = $this->withHeaders([
-            'Authorization' => 'Bearer '. $token,
-        ])->getJson('api/companies');
+        $response = $this->getJson('api/companies?per_page=5');
 
-        //Write the response in laravel.log
-        Log::info(1, [$response->getContent()]);
-
-        $response->assertStatus(200);
+        $response->assertStatus(200)
+            ->assertJsonCount(5, 'data')
+            ->assertJsonPath('pagination.total', 20)
+            ->assertJsonPath('pagination.last_page', 4);
     }
 
+    /**
+     * [Description for testSearchCompanies]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testSearchCompanies()
+    {
+        Sanctum::actingAs(User::factory()->create());
+        Company::factory()->create(['name' => 'Solati SAS']);
+        Company::factory(3)->create();
+
+        $response = $this->getJson('api/companies?search=Solati');
+
+        $response->assertStatus(200)->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Solati SAS');
+    }
+
+    /**
+     * [Description for testShowMissingCompany]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testShowMissingCompany()
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->getJson('api/companies/999')->assertStatus(404)->assertJsonPath('errors', 'The record was not found');
+    }
+
+    /**
+     * [Description for testOwnerCanUpdateCompany]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testOwnerCanUpdateCompany()
+    {
+        $user = Sanctum::actingAs(User::factory()->create());
+        $company = Company::factory()->create(['created_by' => $user->id]);
+
+        $response = $this->putJson("api/companies/{$company->id}", [
+            'nit' => $company->nit,
+            'name' => 'UPDATED NAME',
+            'address' => $company->address,
+            'phone' => $company->phone,
+        ]);
+
+        $response->assertStatus(200)->assertJsonPath('data.name', 'UPDATED NAME');
+    }
+
+    /**
+     * [Description for testOtherUserCannotUpdateCompany]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testOtherUserCannotUpdateCompany()
+    {
+        $owner = User::factory()->create();
+        $company = Company::factory()->create(['created_by' => $owner->id]);
+        Sanctum::actingAs(User::factory()->create());
+
+        $response = $this->putJson("api/companies/{$company->id}", [
+            'nit' => $company->nit,
+            'name' => 'UPDATED NAME',
+            'address' => $company->address,
+            'phone' => $company->phone,
+        ]);
+
+        $response->assertStatus(403);
+    }
+
+    /**
+     * [Description for testOnlyAdminCanDeleteCompany]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testOnlyAdminCanDeleteCompany()
+    {
+        $user = Sanctum::actingAs(User::factory()->create());
+        $company = Company::factory()->create(['created_by' => $user->id]);
+
+        $this->deleteJson("api/companies/{$company->id}")->assertStatus(403);
+
+        Sanctum::actingAs(User::factory()->admin()->create());
+
+        $this->deleteJson("api/companies/{$company->id}")->assertStatus(200);
+        $this->assertDatabaseMissing('companies', ['id' => $company->id]);
+    }
+
+    /**
+     * [Description for testCannotDeleteCompanyWithEmployees]
+     *
+     * @author     Andres Cantillo Nava
+     */
+    public function testCannotDeleteCompanyWithEmployees()
+    {
+        Sanctum::actingAs(User::factory()->admin()->create());
+        $employee = Employee::factory()->create();
+
+        $this->deleteJson("api/companies/{$employee->id_companies}")->assertStatus(409);
+    }
 }

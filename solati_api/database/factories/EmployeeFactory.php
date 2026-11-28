@@ -26,13 +26,13 @@ class EmployeeFactory extends Factory
     public function definition()
     {
         return [
-            'document' => fake()->unique()->randomNumber(),
+            'document' => (string) fake()->unique()->numerify('##########'),
             'first_name' => fake()->firstName(),
             'last_name' => fake()->lastName(),
-            'id_companies' => Company::all()->random()->id,
+            'id_companies' => Company::factory(),
             'phone' => fake()->phoneNumber(),
             'address' => fake()->address(),
-            'birthday' => fake()->date('Y-m-d'),
+            'birthday' => fake()->date('Y-m-d', '-18 years'),
         ];
     }
 }

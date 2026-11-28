@@ -20,6 +20,6 @@ class DatabaseSeeder extends Seeder
         ]);
 
         Company::factory(15)->create();
-        Employee::factory(100)->create();
+        Employee::factory(100)->recycle(Company::all())->create();
     }
 }
