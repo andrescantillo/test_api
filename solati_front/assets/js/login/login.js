@@ -17,13 +17,16 @@ frmLogin.addEventListener("submit", (e) => {
 
   fetch("http://127.0.0.1:8000/api/auth/login", {
     method: "POST",
+    headers: {
+      "Accept": "application/json"
+    },
     body: formData,
   })
     .then((response) => {
       return response.json();
     })
     .then((response) => {
-      if (response.code == 401) {
+      if (response.code == 401 || response.code == 429) {
         return Swal.fire({
           text: response.errors,
           title: response.message,

@@ -1,3 +1,7 @@
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[char]));
+
 const bodyTablesCompanies = document.querySelector('#bodyTablesCompanies');
 
 $('#listCompanies').DataTable({
@@ -7,27 +11,30 @@ $('#listCompanies').DataTable({
 const getCompanies = () => { 
     let accessToken = 'Bearer ' + sessionStorage.getItem('access_token').replace(/["']/g, "");
 
-    fetch("http://127.0.0.1:8000/api/companies", {
+    fetch("http://127.0.0.1:8000/api/companies?per_page=100", {
         method: "GET",
         headers : {
-            "Authorization" :  accessToken
+            "Authorization" :  accessToken,
+            "Accept" : "application/json"
         }
     }).then((response) => {
+        if (response.status == 401) {
+            sessionStorage.clear();
+            window.location.href = "index.html";
+        }
         return response.json();
     }).then((response) => {
         let listAllCompanies = response.data;
-        console.log(listAllCompanies);
         let html = '';
 
         listAllCompanies.forEach(company => {
-            console.log(company);
             const {name,nit,phone, address,id} = company;
             html += `<tr>
-                <td>${id}</td>
-                <td>${name}</td>
-                <td class="text-end">${nit}</td>
-                <td class="text-end">${phone}</td>
-                <td>${address}</td>
+                <td>${escapeHtml(id)}</td>
+                <td>${escapeHtml(name)}</td>
+                <td class="text-end">${escapeHtml(nit)}</td>
+                <td class="text-end">${escapeHtml(phone)}</td>
+                <td>${escapeHtml(address)}</td>
             </tr>`;
         });
 

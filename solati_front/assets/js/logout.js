@@ -5,12 +5,13 @@ LogOut.addEventListener("click", () => {
   fetch("http://127.0.0.1:8000/api/auth/logout", {
     method: "POST",
     headers : {
-        "Authorization" :  accessToken
+        "Authorization" :  accessToken,
+        "Accept" : "application/json"
     }
   }).then((response) => {
     return response.json();
   }).then((response) => {
-    if(response.code == 200 || response.code == 422){
+    if(response.code == 200 || response.code == 401){
         sessionStorage.clear();
         window.location.href = "index.html";
     }
